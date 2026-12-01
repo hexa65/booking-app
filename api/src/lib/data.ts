@@ -11,10 +11,10 @@ export interface Db { query<R extends QueryResultRow = QueryResultRow>(text: str
 
 export interface BusinessSettings {
   id: number; name: string; slug: string; timezone: string; slotStepMinutes: number; leadMinutes: number;
-  bufferMinutes: number; bookingWindowDays: number; cancelCutoffHours: number;
+  bufferMinutes: number; bookingWindowDays: number; cancelCutoffHours: number; maxActiveBookings: number;
 }
 const BUSINESS_COLUMNS = `id, name, slug, timezone, slot_step_minutes AS "slotStepMinutes", lead_minutes AS "leadMinutes",
-  buffer_minutes AS "bufferMinutes", booking_window_days AS "bookingWindowDays", cancel_cutoff_hours AS "cancelCutoffHours"`;
+  buffer_minutes AS "bufferMinutes", booking_window_days AS "bookingWindowDays", cancel_cutoff_hours AS "cancelCutoffHours", max_active_bookings AS "maxActiveBookings"`;
 
 export async function getBusinessById(db: Db, id: number): Promise<BusinessSettings> {
   const r = await db.query<BusinessSettings>(`SELECT ${BUSINESS_COLUMNS} FROM businesses WHERE id = $1`, [id]);
@@ -82,7 +82,7 @@ export async function lockAndCheck(client: Db, biz: BusinessSettings, service: S
 
 export interface NewBooking {
   biz: BusinessSettings; service: ServiceRow; staffId: number; date: string; startTime: string;
-  customerName: string; customerPhone: string; source: BookingSource; notes: string; manual: boolean;
+  customerName: string; customerPhone: string; source: BookingSource; notes: string; manual: boolean; accountId?: number | null;
 }
 /** Runs inside a transaction. Finds or creates the customer by phone, then inserts. Layer 2 (the exclusion constraint) backs this up. */
 export async function insertBooking(client: Db, b: NewBooking): Promise<{ id: number; manageToken: string }> {
@@ -93,9 +93,9 @@ export async function insertBooking(client: Db, b: NewBooking): Promise<{ id: nu
   const token = randomBytes(32).toString("hex");
   const endTime = addMinutes(b.startTime, b.service.durationMinutes);
   const r = await client.query<{ id: number }>(
-    `INSERT INTO bookings (business_id, staff_id, service_id, customer_id, starts_at, ends_at, status, source, price_minor, notes, manage_token)
-     VALUES ($1, $2, $3, $4, $5, $6, 'confirmed', $7, $8, $9, $10) RETURNING id`,
-    [b.biz.id, b.staffId, b.service.id, customer.rows[0]!.id, `${b.date} ${b.startTime}:00`, `${b.date} ${endTime}:00`, b.source, b.service.priceMinor, b.notes, token]);
+    `INSERT INTO bookings (business_id, staff_id, service_id, customer_id, starts_at, ends_at, status, source, price_minor, notes, manage_token, account_id)
+     VALUES ($1, $2, $3, $4, $5, $6, 'confirmed', $7, $8, $9, $10, $11) RETURNING id`,
+    [b.biz.id, b.staffId, b.service.id, customer.rows[0]!.id, `${b.date} ${b.startTime}:00`, `${b.date} ${endTime}:00`, b.source, b.service.priceMinor, b.notes, token, b.accountId ?? null]);
   return { id: r.rows[0]!.id, manageToken: token };
 }
 

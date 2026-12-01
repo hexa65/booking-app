@@ -5,11 +5,12 @@ import { bookingsService } from "../services/bookings";
 import type { BookingPatch, ManualBookingInput } from "../services/bookings";
 import { businessService } from "../services/business";
 import type { HoursInput, StaffInput } from "../services/business";
+import { customerAuthService } from "../services/customerAuth";
 import { publicService } from "../services/public";
 import type { PublicBookingInput } from "../services/public";
 import { queueService } from "../services/queue";
 import type {
-  Booking, BookingRow, CreateServiceInput, CustomerWithStats, ManageBooking, PilotMetrics, PublicBusinessData, PublicQueueStatus, QueueRow,
+  Booking, BookingRow, CreateServiceInput, CustomerBookingRow, CustomerWithStats, ManageBooking, PilotMetrics, PublicBusinessData, PublicQueueStatus, QueueRow,
   QueueStatus, Service, Settings, SlotOption, Staff, Stats, TimeOff, UpdateServiceInput, WorkingInterval,
 } from "../types";
 
@@ -161,7 +162,9 @@ export function useReschedule(token: string) {
   });
 }
 export function useJoinQueue(slug: string) {
-  return useMutation<{ token: string }, Error, { name: string; phone: string; serviceId: number; consent: true }>({ mutationFn: (input) => publicService.joinQueue(slug, input) });
+  return useMutation<{ token: string }, Error, { serviceId: number }>({ mutationFn: (input) => publicService.joinQueue(slug, input) });
 }
+export const useMyBookings = (enabled: boolean) =>
+  useQuery<CustomerBookingRow[], Error>({ queryKey: ["myBookings"], queryFn: customerAuthService.bookings, enabled });
 export const useQueueStatus = (token: string) =>
   useQuery<PublicQueueStatus, Error>({ queryKey: keys.queueStatus(token), queryFn: () => publicService.queueStatus(token), refetchInterval: poll, retry: false });

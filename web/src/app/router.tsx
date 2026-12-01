@@ -8,6 +8,7 @@ import { DonePage } from "../pages/public/DonePage";
 import { JoinQueuePage } from "../pages/public/JoinQueuePage";
 import { ManageBookingPage } from "../pages/public/ManageBookingPage";
 import { QueueStatusPage } from "../pages/public/QueueStatusPage";
+import { HomePage } from "../pages/HomePage";
 import NotFoundPage from "../pages/NotFoundPage";
 import { ProtectedRoute } from "./ProtectedRoute";
 
@@ -18,12 +19,16 @@ const lazyPage = (load: () => Promise<{ default: React.ComponentType }>): Pick<R
 
 export const router = createBrowserRouter([
   { element: <PublicLayout />, children: [
+    { path: "/", element: <HomePage /> },
     { path: "/b/:slug", element: <BusinessPage /> },
     { path: "/b/:slug/book", element: <BookPage /> },
     { path: "/b/:slug/done", element: <DonePage /> },
     { path: "/booking/:token", element: <ManageBookingPage /> },
     { path: "/b/:slug/queue", element: <JoinQueuePage /> },
     { path: "/queue/:token", element: <QueueStatusPage /> },
+    { path: "/account", ...lazyPage(() => import("../pages/account/MyBookingsPage")) },
+    { path: "/account/login", ...lazyPage(() => import("../pages/account/AccountLoginPage")) },
+    { path: "/account/register", ...lazyPage(() => import("../pages/account/AccountRegisterPage")) },
     { path: "/login", ...lazyPage(() => import("../pages/LoginPage")) },
     { path: "/register", ...lazyPage(() => import("../pages/RegisterPage")) },
   ] },

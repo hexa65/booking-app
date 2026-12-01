@@ -17,7 +17,7 @@ try {
   const today = nowInTimezone("Africa/Lagos", new Date()).date;
   const plan = buildSeedPlan(today);
   await client.query("BEGIN");
-  await client.query("TRUNCATE events, queue_entries, bookings, customers, time_off, working_hours, staff_services, services, staff, users, businesses RESTART IDENTITY CASCADE");
+  await client.query("TRUNCATE customer_accounts, events, queue_entries, bookings, customers, time_off, working_hours, staff_services, services, staff, users, businesses RESTART IDENTITY CASCADE");
 
   const biz = await client.query<{ id: number }>(
     "INSERT INTO businesses (name, slug, timezone, slot_step_minutes) VALUES ($1, $2, $3, $4) RETURNING id",
@@ -25,6 +25,10 @@ try {
   const businessId = biz.rows[0]!.id;
   await client.query("INSERT INTO users (business_id, email, password_hash, role) VALUES ($1, $2, $3, 'owner')",
     [businessId, "demo@example.com", await hashPassword("Demo-Pass-2026")]);
+
+  // A demo CUSTOMER account (fake): demo.customer@example.com / Demo-Pass-2026
+  await client.query("INSERT INTO customer_accounts (name, phone, email, password_hash) VALUES ($1, $2, $3, $4)",
+    ["Ada Nwankwo", "+2348090000001", "demo.customer@example.com", await hashPassword("Demo-Pass-2026")]);
 
   const serviceIds = new Map<string, number>();
   const serviceDurations = new Map<string, number>();
@@ -61,7 +65,7 @@ try {
        `${b.date} ${b.startTime}:00`, `${b.date} ${b.endTime}:00`, b.status, b.source, b.priceMinor, randomBytes(32).toString("hex")]);
   }
   await client.query("COMMIT");
-  console.log("Seeded Crown Cuts. Login: demo@example.com / Demo-Pass-2026. Today:", today);
+  console.log("Seeded Crown Cuts. Owner: demo@example.com / Demo-Pass-2026. Customer: demo.customer@example.com / Demo-Pass-2026. Today:", today);
 } catch (err: unknown) {
   await client.query("ROLLBACK");
   throw err;

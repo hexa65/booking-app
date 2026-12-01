@@ -21,10 +21,10 @@ export type CreateServiceInput = Omit<Service, "id">;
 export type UpdateServiceInput = Partial<CreateServiceInput>;
 export interface Settings {
   id: number; name: string; slug: string; timezone: string; slotStepMinutes: number; leadMinutes: number;
-  bufferMinutes: number; bookingWindowDays: number; cancelCutoffHours: number;
+  bufferMinutes: number; bookingWindowDays: number; cancelCutoffHours: number; maxActiveBookings: number;
 }
 export interface PublicBusinessData {
-  business: { name: string; slug: string; timezone: string; bookingWindowDays: number; cancelCutoffHours: number };
+  business: { name: string; slug: string; timezone: string; bookingWindowDays: number; cancelCutoffHours: number; maxActiveBookings: number };
   services: Service[]; staff: Staff[];
 }
 export interface ManageBooking {
@@ -38,3 +38,11 @@ export interface Stats {
   noShowRate: number | null; revenueMinor: number; busiestHours: { hour: number; bookings: number }[]; repeatCustomers: number;
 }
 export interface PilotMetrics { milestones: { name: string; at: string }[]; bookingsPerWeek: { week: string; bookings: number }[]; }
+
+// Customer accounts: name, phone and email are fixed at sign-up.
+export interface CustomerAccount { id: number; name: string; phone: string; email: string; }
+export interface CustomerAuthResponse { token: string; account: CustomerAccount; }
+export interface CustomerBookingRow {
+  id: number; date: string; startTime: string; endTime: string; status: BookingStatus; manageToken: string;
+  serviceName: string; staffName: string; businessName: string; businessSlug: string;
+}

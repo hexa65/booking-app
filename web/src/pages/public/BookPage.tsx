@@ -1,26 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
-import type { FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useCustomerAuth } from "../../app/CustomerAuthProvider";
 import { DayPicker } from "../../components/public/DayPicker";
+import { LoginPrompt } from "../../components/public/LoginPrompt";
 import { SlotGrid } from "../../components/public/SlotGrid";
-import { Button, ErrorState, ListSkeleton, TextField } from "../../components/ui/ui";
+import { Button, ErrorState, ListSkeleton, Skeleton } from "../../components/ui/ui";
 import { useDocumentTitle } from "../../hooks/useDocumentTitle";
 import { usePublicBook, usePublicBusiness, useSlots } from "../../hooks/queries";
 import { errorMessage, errorStatus } from "../../lib/errors";
 import { formatClock, formatDateLong, formatDuration, formatNaira } from "../../lib/format";
-import { normalizePhone } from "../../lib/phone";
 import { nowInTimezone } from "../../lib/time";
-
-interface Errors { name?: string; phone?: string; consent?: string; }
 
 export function BookPage() {
   const { slug = "" } = useParams();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const business = usePublicBusiness(slug);
+  const { account, status } = useCustomerAuth();
   useDocumentTitle("Book a time");
 
-  // The choices live in the address bar (URL state), so the back button and a refresh both work.
+  // The choices live in the address bar (URL state), so the back button, a refresh and logging in all keep them.
   const serviceId = params.get("service") ? Number(params.get("service")) : null;
   const staffParam = params.get("staff");
   const staffId = staffParam && staffParam !== "any" ? Number(staffParam) : null;
@@ -36,11 +35,6 @@ export function BookPage() {
   const today = nowInTimezone(tz, new Date()).date;
   const slots = useSlots(slug, serviceId, date, staffId);
   const book = usePublicBook(slug);
-
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [consent, setConsent] = useState(false);
-  const [errors, setErrors] = useState<Errors>({});
   const [notice, setNotice] = useState<string | null>(null);
 
   const service = business.data?.services.find((s) => s.id === serviceId) ?? null;
@@ -60,25 +54,16 @@ export function BookPage() {
   }
   const data = business.data;
 
-  async function onSubmit(e: FormEvent<HTMLFormElement>): Promise<void> {
-    e.preventDefault();
+  async function onBook(): Promise<void> {
     if (serviceId === null || !date || !time) return;
-    const next: Errors = {};
-    if (name.trim().length < 1) next.name = "Enter your name.";
-    if (normalizePhone(phone) === null) next.phone = "Enter a phone number like 0801 234 5678.";
-    if (!consent) next.consent = "Please agree so the shop can save your details.";
-    setErrors(next); setNotice(null);
-    if (Object.keys(next).length > 0) return;
+    setNotice(null);
     try {
-      const res = await book.mutateAsync({ serviceId, staffId, date, startTime: time, name: name.trim(), phone, consent: true });
+      const res = await book.mutateAsync({ serviceId, staffId, date, startTime: time });
       navigate(`/b/${slug}/done?t=${res.manageToken}`);
     } catch (err: unknown) {
-      if (errorStatus(err) === 409) {
-        // Someone else took it a moment ago: refresh the times, keep what the customer typed.
-        update({ time: null });
-        void slots.refetch();
-        setNotice("That time was just taken. Please pick another. Your details are saved.");
-      } else setNotice(errorMessage(err));
+      const message = errorMessage(err);
+      if (errorStatus(err) === 409 && message.includes("just taken")) { update({ time: null }); void slots.refetch(); }
+      setNotice(message);
     }
   }
 
@@ -132,23 +117,17 @@ export function BookPage() {
       ) : null}
 
       {service && date && time ? (
-        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4 border-t-2 border-ink pt-5">
-          <h2>Your details</h2>
-          <p className="font-semibold">{service.name}, {formatDateLong(date)} at {formatClock(time)}</p>
-          <TextField label="Your name" value={name} onChange={(e) => setName(e.target.value)} error={errors.name} autoComplete="name" />
-          <TextField label="Phone number" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} error={errors.phone}
-            hint="So the shop can reach you. Example: 0801 234 5678" autoComplete="tel" />
-          <div>
-            <label className="flex min-h-12 items-start gap-3">
-              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 h-6 w-6 shrink-0"
-                aria-invalid={errors.consent ? true : undefined} aria-describedby={errors.consent ? "consent-error" : undefined} />
-              <span>I agree that {data.business.name} may save my name and phone number to manage my booking.</span>
-            </label>
-            {errors.consent ? <p id="consent-error" className="font-semibold text-magenta">Problem: {errors.consent}</p> : null}
-          </div>
-          {notice ? <p role="alert" className="font-semibold text-magenta">Problem: {notice}</p> : null}
-          <Button type="submit" block disabled={book.isPending}>{book.isPending ? "Booking" : "Book this time"}</Button>
-        </form>
+        status === "loading" ? <Skeleton className="h-40 w-full" /> :
+        account ? (
+          <section aria-labelledby="s-confirm" className="flex flex-col gap-4 border-t-2 border-ink pt-5">
+            <h2 id="s-confirm">Confirm your booking</h2>
+            <p className="font-semibold">{service.name}, {formatDateLong(date)} at {formatClock(time)}</p>
+            <p className="border-2 border-ink bg-paper p-3">Booking as <span className="font-semibold">{account.name}</span>, {account.phone}.<br />
+              <span className="text-moss">Your details come from your account. You can have up to {data.business.maxActiveBookings} upcoming bookings at this shop.</span></p>
+            {notice ? <p role="alert" className="font-semibold text-magenta">Problem: {notice}</p> : null}
+            <Button block onClick={() => void onBook()} disabled={book.isPending}>{book.isPending ? "Booking" : "Book this time"}</Button>
+          </section>
+        ) : <LoginPrompt action="book this time" />
       ) : notice ? <p role="alert" className="font-semibold text-magenta">Problem: {notice}</p> : null}
     </div>
   );

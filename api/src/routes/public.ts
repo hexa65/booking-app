@@ -6,6 +6,7 @@ import {
 } from "../lib/data.js";
 import { addToQueue, queueView } from "../lib/queueData.js";
 import { addDays, addMinutes, isValidDate, minutesBetween, nowInTimezone } from "../lib/time.js";
+import { getCustomerId, requireCustomer } from "../middleware/customerAuth.js";
 import { publicLimiter } from "../middleware/rateLimit.js";
 import { parseBody, parseId } from "../middleware/validate.js";
 import { publicBookingSchema, queueJoinSchema, rescheduleSchema } from "../schemas.js";
@@ -91,7 +92,7 @@ publicRouter.get("/:slug", async (req, res) => {
     `SELECT s.id, s.name, s.active, COALESCE(array_agg(ss.service_id) FILTER (WHERE ss.service_id IS NOT NULL), '{}') AS "serviceIds"
        FROM staff s LEFT JOIN staff_services ss ON ss.staff_id = s.id WHERE s.business_id = $1 AND s.active GROUP BY s.id ORDER BY s.name`, [biz.id]);
   res.json({
-    business: { name: biz.name, slug: biz.slug, timezone: biz.timezone, bookingWindowDays: biz.bookingWindowDays, cancelCutoffHours: biz.cancelCutoffHours },
+    business: { name: biz.name, slug: biz.slug, timezone: biz.timezone, bookingWindowDays: biz.bookingWindowDays, cancelCutoffHours: biz.cancelCutoffHours, maxActiveBookings: biz.maxActiveBookings },
     services: services.rows, staff: staff.rows,
   });
 });
@@ -107,12 +108,24 @@ publicRouter.get("/:slug/slots", async (req, res) => {
   res.json(await freeSlots(pool, biz, service, date, staffId)); // only THIS business's data is loaded
 });
 
-publicRouter.post("/:slug/bookings", async (req, res) => {
+publicRouter.post("/:slug/bookings", requireCustomer, async (req, res) => {
   const biz = await getBusinessBySlug(pool, String(req.params.slug));
   const input = parseBody(publicBookingSchema, req.body);
+  const accountId = getCustomerId(req);
   const today = nowInTimezone(biz.timezone, new Date()).date;
   if (input.date > addDays(today, biz.bookingWindowDays)) throw badRequest("That day is too far ahead to book.");
   const created = await withTransaction(async (client) => {
+    // Lock this account first, so two taps at once cannot slip past the limit.
+    const acct = await client.query<{ name: string; phone: string }>("SELECT name, phone FROM customer_accounts WHERE id = $1 FOR UPDATE", [accountId]);
+    const account = acct.rows[0];
+    if (!account) throw notFound("Account not found.");
+    const now = nowInTimezone(biz.timezone, new Date());
+    const open = await client.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM bookings WHERE account_id = $1 AND business_id = $2 AND status = 'confirmed' AND ends_at > $3::timestamp",
+      [accountId, biz.id, `${now.date} ${now.time}:00`]);
+    if ((open.rows[0]?.n ?? 0) >= biz.maxActiveBookings) {
+      throw conflict(`You already have ${biz.maxActiveBookings} upcoming bookings at this shop. Cancel or finish one to book another.`);
+    }
     const service = await getActiveService(client, biz.id, input.serviceId);
     let staffId = input.staffId;
     if (staffId === null) { // "anyone available": pick the person the engine assigns to that time
@@ -120,9 +133,10 @@ publicRouter.post("/:slug/bookings", async (req, res) => {
       staffId = slots.find((s) => s.startTime === input.startTime)?.staffId ?? null;
       if (staffId === null) throw conflict("That time was just taken. Please pick another.");
     }
+    // The name and phone come from the ACCOUNT. Nothing typed into the booking can change them.
     return insertBooking(client, {
-      biz, service, staffId, date: input.date, startTime: input.startTime, customerName: input.name, customerPhone: input.phone,
-      source: "online", notes: "", manual: false,
+      biz, service, staffId, date: input.date, startTime: input.startTime, customerName: account.name, customerPhone: account.phone,
+      source: "online", notes: "", manual: false, accountId,
     });
   });
   await recordEvent(pool, biz.id, "booking_received");
@@ -131,9 +145,13 @@ publicRouter.post("/:slug/bookings", async (req, res) => {
   res.status(201).json({ manageToken: created.manageToken, booking: withRules(loaded) });
 });
 
-publicRouter.post("/:slug/queue", async (req, res) => {
+publicRouter.post("/:slug/queue", requireCustomer, async (req, res) => {
   const biz = await getBusinessBySlug(pool, String(req.params.slug));
   const input = parseBody(queueJoinSchema, req.body);
-  const entry = await addToQueue(pool, biz, input.name, input.phone, input.serviceId);
+  const accountId = getCustomerId(req);
+  const acct = await pool.query<{ name: string; phone: string }>("SELECT name, phone FROM customer_accounts WHERE id = $1", [accountId]);
+  const account = acct.rows[0];
+  if (!account) throw notFound("Account not found.");
+  const entry = await addToQueue(pool, biz, account.name, account.phone, input.serviceId, accountId);
   res.status(201).json({ token: entry.token });
 });

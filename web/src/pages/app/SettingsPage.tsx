@@ -26,15 +26,16 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const [buffer, setBuffer] = useState(String(settings.bufferMinutes));
   const [windowDays, setWindowDays] = useState(String(settings.bookingWindowDays));
   const [cutoff, setCutoff] = useState(String(settings.cancelCutoffHours));
+  const [maxActive, setMaxActive] = useState(String(settings.maxActiveBookings));
   const [problem, setProblem] = useState<string | null>(null);
   const bookingLink = `${window.location.origin}/b/${settings.slug}`;
 
   function onSubmit(e: FormEvent<HTMLFormElement>): void {
     e.preventDefault();
-    const nums = [lead, buffer, windowDays, cutoff].map(Number);
+    const nums = [lead, buffer, windowDays, cutoff, maxActive].map(Number);
     if (name.trim().length < 2 || nums.some((n) => !Number.isInteger(n) || n < 0)) { setProblem("Check the shop name and that every number is a whole number."); return; }
     setProblem(null);
-    update.mutate({ name: name.trim(), slotStepMinutes: Number(step), leadMinutes: nums[0], bufferMinutes: nums[1], bookingWindowDays: nums[2], cancelCutoffHours: nums[3] },
+    update.mutate({ name: name.trim(), slotStepMinutes: Number(step), leadMinutes: nums[0], bufferMinutes: nums[1], bookingWindowDays: nums[2], cancelCutoffHours: nums[3], maxActiveBookings: nums[4] },
       { onSuccess: () => showToast("Settings saved."), onError: (err) => showToast(errorMessage(err), "error") });
   }
   async function copy(text: string): Promise<void> {
@@ -71,6 +72,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
         <TextField label="Cleaning time after each booking (minutes)" inputMode="numeric" value={buffer} onChange={(e) => setBuffer(e.target.value)} />
         <TextField label="How many days ahead customers can book" inputMode="numeric" value={windowDays} onChange={(e) => setWindowDays(e.target.value)} />
         <TextField label="Customers can cancel up to this many hours before" inputMode="numeric" value={cutoff} onChange={(e) => setCutoff(e.target.value)} />
+        <TextField label="Most upcoming bookings one customer can hold" inputMode="numeric" hint="Stops one person filling your diary. Customers must have an account to book." value={maxActive} onChange={(e) => setMaxActive(e.target.value)} />
         {problem ? <p role="alert" className="font-semibold text-magenta">Problem: {problem}</p> : null}
         <Button type="submit" disabled={update.isPending}>Save settings</Button>
       </form>

@@ -27,3 +27,24 @@ export async function verifyToken(token: string, secret: string): Promise<TokenP
     return null;
   }
 }
+
+/** Customer tokens are a different kind of ticket: they carry an account id and "kind: customer", never a business id. */
+export async function signCustomerToken(accountId: number, secret: string, expiresIn = "7d"): Promise<string> {
+  return new SignJWT({ kind: "customer" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(String(accountId))
+    .setIssuedAt()
+    .setExpirationTime(expiresIn)
+    .sign(encode(secret));
+}
+
+export async function verifyCustomerToken(token: string, secret: string): Promise<number | null> {
+  try {
+    const { payload } = await jwtVerify(token, encode(secret), { algorithms: ["HS256"] });
+    const accountId = Number(payload.sub);
+    if (payload.kind !== "customer" || !Number.isInteger(accountId) || accountId < 1) return null;
+    return accountId;
+  } catch {
+    return null;
+  }
+}

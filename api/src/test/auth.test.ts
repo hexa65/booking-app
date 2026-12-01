@@ -27,6 +27,8 @@ describe("auth", () => {
   it("refuses a short password and bad email with 400", async () => {
     const short = await request(app).post("/auth/register").send({ businessName: "Shop", email: "a@example.com", password: "123" });
     expect(short.status).toBe(400);
+    const noSymbol = await request(app).post("/auth/register").send({ businessName: "Shop", email: "a@example.com", password: "Testpassword1" });
+    expect(noSymbol.status).toBe(400);
     const bad = await request(app).post("/auth/register").send({ businessName: "Shop", email: "nope", password: "Test-Password-1" });
     expect(bad.status).toBe(400);
   });

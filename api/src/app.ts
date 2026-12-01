@@ -14,6 +14,7 @@ import { queueRouter } from "./routes/queue.js";
 import { settingsRouter } from "./routes/settings.js";
 import { statsRouter } from "./routes/stats.js";
 import { publicRouter } from "./routes/public.js";
+import { customerRouter } from "./routes/customer.js";
 
 // app.ts builds the Express app and exports it WITHOUT listening, so tests can use it directly.
 // index.ts starts the real server. That split is why tests never need a network port.
@@ -41,6 +42,7 @@ app.use("/queue", requireAuth, queueRouter);
 app.use("/settings", requireAuth, settingsRouter);
 app.use("/stats", requireAuth, statsRouter);
 app.use("/public", publicRouter);
+app.use("/customer", customerRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

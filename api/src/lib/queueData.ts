@@ -1,17 +1,21 @@
 import { randomBytes } from "node:crypto";
-import { notFound } from "../errors.js";
+import { conflict, notFound } from "../errors.js";
 import type { Db } from "./data.js";
 import { estimateWaitMinutes, roundWaitToFive } from "./queue.js";
 import { nowInTimezone } from "./time.js";
 
-export async function addToQueue(db: Db, business: { id: number; timezone: string }, name: string, phone: string, serviceId: number): Promise<{ id: number; token: string }> {
+export async function addToQueue(db: Db, business: { id: number; timezone: string }, name: string, phone: string, serviceId: number, accountId: number | null = null): Promise<{ id: number; token: string }> {
   const svc = await db.query("SELECT 1 FROM services WHERE id = $1 AND business_id = $2 AND active", [serviceId, business.id]);
   if (!svc.rowCount) throw notFound("Service not found.");
+  if (accountId !== null) { // one place in line per account, so nobody holds several spots
+    const active = await db.query("SELECT 1 FROM queue_entries WHERE account_id = $1 AND business_id = $2 AND status IN ('waiting', 'in_service')", [accountId, business.id]);
+    if (active.rowCount) throw conflict("You are already in the queue here.");
+  }
   const now = nowInTimezone(business.timezone, new Date());
   const token = randomBytes(32).toString("hex");
   const r = await db.query<{ id: number }>(
-    "INSERT INTO queue_entries (business_id, name, phone, service_id, status, joined_at, queue_token) VALUES ($1, $2, $3, $4, 'waiting', $5, $6) RETURNING id",
-    [business.id, name, phone, serviceId, `${now.date} ${now.time}:${String(new Date().getSeconds()).padStart(2, "0")}`, token]);
+    "INSERT INTO queue_entries (business_id, name, phone, service_id, status, joined_at, queue_token, account_id) VALUES ($1, $2, $3, $4, 'waiting', $5, $6, $7) RETURNING id",
+    [business.id, name, phone, serviceId, `${now.date} ${now.time}:${String(new Date().getSeconds()).padStart(2, "0")}`, token, accountId]);
   return { id: r.rows[0]!.id, token };
 }
 

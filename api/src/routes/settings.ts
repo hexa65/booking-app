@@ -13,7 +13,7 @@ settingsRouter.get("/", async (req, res) => {
 
 // Fixed whitelist: column names in SQL come only from here.
 const COLUMNS = { name: "name", slotStepMinutes: "slot_step_minutes", leadMinutes: "lead_minutes", bufferMinutes: "buffer_minutes",
-  bookingWindowDays: "booking_window_days", cancelCutoffHours: "cancel_cutoff_hours" } as const;
+  bookingWindowDays: "booking_window_days", cancelCutoffHours: "cancel_cutoff_hours", maxActiveBookings: "max_active_bookings" } as const;
 
 settingsRouter.patch("/", async (req, res) => {
   const { businessId } = getAuth(req);

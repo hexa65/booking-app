@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isValidDate } from "./lib/time.js";
 import { normalizePhone } from "./lib/phone.js";
+import { passwordRules } from "./lib/passwordRules.js";
 
 const email = z.string().trim().toLowerCase().email("Enter a valid email address.").max(254);
 const date = z.string().refine(isValidDate, "Use a date like 2026-11-24.");
@@ -11,12 +12,16 @@ const phone = z.string().max(30).transform((value, ctx) => {
   if (normalized === null) { ctx.addIssue({ code: "custom", message: "Enter a valid phone number, like 0801 234 5678." }); return z.NEVER; }
   return normalized;
 });
+const newPassword = z.string().max(100, "Password is too long.").superRefine((value, ctx) => {
+  const missing = passwordRules(value).filter((r) => !r.met).map((r) => r.label.toLowerCase());
+  if (missing.length > 0) ctx.addIssue({ code: "custom", message: `Password needs: ${missing.join(", ")}.` });
+});
 const personName = z.string().trim().min(1, "Enter a name.").max(80);
 
 export const registerSchema = z.object({
   businessName: z.string().trim().min(2, "Business name is too short.").max(80, "Business name is too long."),
   email,
-  password: z.string().min(8, "Password must be at least 8 characters.").max(100, "Password is too long."),
+  password: newPassword,
 });
 export const loginSchema = z.object({ email, password: z.string().min(1, "Enter your password.").max(100) });
 
@@ -46,14 +51,19 @@ export const bookingPatchSchema = z.object({
   move: z.object({ date, startTime: time, staffId: id.optional() }).optional(),
 }).refine((v) => Object.keys(v).length > 0, "Nothing to change.");
 
-export const publicBookingSchema = z.object({
-  serviceId: id, staffId: id.nullable(), date, startTime: time, name: personName, phone,
-  consent: z.literal(true, { errorMap: () => ({ message: "Please agree so we can save your details." }) }),
-});
+// The customer's name and phone now come from their account, never from the booking form.
+export const publicBookingSchema = z.object({ serviceId: id, staffId: id.nullable(), date, startTime: time });
 export const rescheduleSchema = z.object({ date, startTime: time });
-export const queueJoinSchema = z.object({
-  name: personName, phone, serviceId: id, consent: z.literal(true, { errorMap: () => ({ message: "Please agree so we can save your details." }) }),
+export const queueJoinSchema = z.object({ serviceId: id });
+
+export const customerRegisterSchema = z.object({
+  name: z.string().trim().min(2, "Enter your full name.").max(80, "That name is too long."),
+  phone,
+  email,
+  password: newPassword,
+  consent: z.literal(true, { errorMap: () => ({ message: "Please agree so shops can save your details." }) }),
 });
+export const customerLoginSchema = z.object({ email, password: z.string().min(1, "Enter your password.").max(100) });
 export const queuePatchSchema = z.object({ status: z.enum(["waiting", "in_service", "done", "left"]).optional(), staffId: id.nullable().optional() })
   .refine((v) => Object.keys(v).length > 0, "Nothing to change.");
 export const callNextSchema = z.object({ staffId: id.nullable().optional() });
@@ -66,6 +76,7 @@ export const settingsSchema = z.object({
   bufferMinutes: z.number().int().min(0).max(120).optional(),
   bookingWindowDays: z.number().int().min(1).max(365).optional(),
   cancelCutoffHours: z.number().int().min(0).max(168).optional(),
+  maxActiveBookings: z.number().int().min(1).max(20).optional(),
 }).refine((v) => Object.keys(v).length > 0, "Nothing to change.");
 
 export const customerPatchSchema = z.object({ notes: z.string().trim().max(500) });
